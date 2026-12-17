@@ -23,7 +23,7 @@ NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 NVIDIA_DEFAULT_MODEL = "meta/llama-3.1-8b-instruct"
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-GROQ_DEFAULT_MODEL = "llama-3.3-70b-versatile"
+GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
 
 VALID_CATEGORIES = ("Urgent", "Important", "Promotion", "Other")
 LLM_TIMEOUT_SECONDS = 45.0
@@ -180,20 +180,24 @@ class RAGEngine:
         *,
         api_key: str,
         temperature: float = 0.2,
-        max_tokens: int = 800,
+        max_tokens: int = 2048,
     ) -> str:
         """Call chat completions with exponential backoff on transient errors."""
         client, model = self._resolve_client_and_model(api_key)
         last_error: Exception | None = None
 
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if model.startswith("openai/gpt-oss"):
+            kwargs["reasoning_effort"] = "low"
+
         for attempt in range(MAX_RETRIES):
             try:
-                response = client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                )
+                response = client.chat.completions.create(**kwargs)
                 content = (
                     response.choices[0].message.content if response.choices else ""
                 )
@@ -322,9 +326,15 @@ class RAGEngine:
             {
                 "role": "system",
                 "content": (
-                    "Classify the email into exactly one of these categories: "
-                    "Urgent, Important, Promotion, Other. "
-                    "Reply with ONLY the single category word."
+                    "Classify the email into exactly ONE of these four categories:\n"
+                    "- Urgent: expiring API keys/passwords, security alerts, immediate action needed, "
+                    "deadlines, or time-sensitive account/billing warnings.\n"
+                    "- Important: direct human/personal replies (e.g., Reddit/comment replies), "
+                    "interview prep or specific job opportunities, account/service notices.\n"
+                    "- Promotion: marketing, sales, IPO/mutual fund/SIP offers, bank loan offers, "
+                    "newsletters, and promotional campaigns.\n"
+                    "- Other: generic automated notifications that do not fit the above.\n"
+                    "Reply with ONLY the single category word: Urgent, Important, Promotion, or Other."
                 ),
             },
             {
@@ -333,7 +343,7 @@ class RAGEngine:
             },
         ]
         raw = self._call_llm_with_retry(
-            messages, api_key=api_key, temperature=0.0, max_tokens=16
+            messages, api_key=api_key, temperature=0.0, max_tokens=256
         )
         for category in VALID_CATEGORIES:
             if category.lower() in raw.lower():
