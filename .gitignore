@@ -1,0 +1,21 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Databases and local vector stores
+*.db
+*.sqlite
+*.sqlite3
+data/
+chroma_db/
+
+# Logs
+*.log
+logs/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
